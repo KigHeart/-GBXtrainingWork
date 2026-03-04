@@ -1,0 +1,1864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RTL → GDSII: Designing a 2nm AI Inference Chip</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&family=IBM+Plex+Serif:ital,wght@0,400;0,600;1,400&display=swap');
+
+  :root {
+    --bg: #08255e;
+    --bg2: #1764f3;
+    --bg3: #edf5f8;
+    --panel: #141e2e;
+    --border: #1e2d47;
+    --border2: #243553;
+    --text: #c8d6f0;
+    --text2: #8fa8cc;
+    --text3: #5a7099;
+    --accent: #3b82f6;
+    --accent2: #60a5fa;
+    --accent3: #93c5fd;
+    --green: #10b981;
+    --green2: #34d399;
+    --amber: #f59e0b;
+    --amber2: #fbbf24;
+    --red: #ef4444;
+    --purple: #8b5cf6;
+    --purple2: #a78bfa;
+    --cyan: #06b6d4;
+    --cyan2: #22d3ee;
+    --pink: #ec4899;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans', sans-serif;
+    --serif: 'IBM Plex Serif', serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.7;
+    overflow-x: hidden;
+  }
+
+  /* ── SCANLINE OVERLAY ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* ── HEADER ── */
+  .hero {
+    position: relative;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 60px 24px;
+    overflow: hidden;
+  }
+
+  .hero-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(59,130,246,0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(59,130,246,0.06) 1px, transparent 1px);
+    background-size: 40px 40px;
+    animation: gridScroll 20s linear infinite;
+  }
+
+  @keyframes gridScroll {
+    0% { background-position: 0 0; }
+    100% { background-position: 40px 40px; }
+  }
+
+  .hero-glow {
+    position: absolute;
+    width: 800px;
+    height: 800px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(59,130,246,0.12) 0%, transparent 70%);
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    animation: pulse 4s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.8; }
+    50% { transform: translate(-50%, -50%) scale(1.1); opacity: 1; }
+  }
+
+  .hero-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.3em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 20px;
+    opacity: 0;
+    animation: fadeUp 0.8s forwards 0.3s;
+  }
+
+  .hero h1 {
+    font-family: var(--mono);
+    font-size: clamp(28px, 5vw, 56px);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    opacity: 0;
+    animation: fadeUp 0.8s forwards 0.5s;
+  }
+
+  .hero h1 span.arrow {
+    color: var(--accent);
+    font-weight: 300;
+  }
+
+  .hero h1 span.nm {
+    color: var(--green);
+  }
+
+  .hero-sub {
+    margin-top: 24px;
+    font-size: 16px;
+    color: var(--text2);
+    max-width: 640px;
+    opacity: 0;
+    animation: fadeUp 0.8s forwards 0.7s;
+  }
+
+  .hero-chips {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-top: 32px;
+    opacity: 0;
+    animation: fadeUp 0.8s forwards 0.9s;
+  }
+
+  .chip {
+    background: var(--panel);
+    border: 1px solid var(--border2);
+    border-radius: 4px;
+    padding: 6px 14px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text2);
+    letter-spacing: 0.05em;
+  }
+
+  .chip.green { border-color: var(--green); color: var(--green); }
+  .chip.blue { border-color: var(--accent); color: var(--accent2); }
+  .chip.amber { border-color: var(--amber); color: var(--amber2); }
+
+  .scroll-cue {
+    margin-top: 60px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text3);
+    letter-spacing: 0.2em;
+    opacity: 0;
+    animation: fadeUp 0.8s forwards 1.1s;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .scroll-cue .arrow-down {
+    width: 1px;
+    height: 40px;
+    background: linear-gradient(to bottom, var(--accent), transparent);
+    animation: arrowPulse 1.5s ease-in-out infinite;
+  }
+
+  @keyframes arrowPulse {
+    0%, 100% { opacity: 0.4; }
+    50% { opacity: 1; }
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── NAV ── */
+  .sticky-nav {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(8,12,20,0.95);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sticky-nav::-webkit-scrollbar { display: none; }
+
+  .nav-item {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text3);
+    padding: 14px 16px;
+    cursor: pointer;
+    white-space: nowrap;
+    letter-spacing: 0.05em;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+    text-decoration: none;
+  }
+
+  .nav-item:hover, .nav-item.active {
+    color: var(--accent2);
+    border-bottom-color: var(--accent);
+  }
+
+  /* ── MAIN LAYOUT ── */
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* ── SECTION ── */
+  .section {
+    padding: 80px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .section-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 20px;
+    margin-bottom: 48px;
+  }
+
+  .section-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text3);
+    padding-top: 8px;
+    min-width: 32px;
+  }
+
+  .section-title-block {}
+
+  .section-tag 
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.25em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  .section-title {
+    font-family: var(--mono);
+    font-size: clamp(22px, 3vw, 32px);
+    font-weight: 600;
+    color: #e8f0fc;
+    letter-spacing: -0.02em;
+  }
+
+  .section-title .highlight {
+    color: var(--accent2);
+  }
+
+  .section-desc {
+    margin-top: 12px;
+    color: var(--text2);
+    font-size: 15px;
+    max-width: 700px;
+    line-height: 1.8;
+  }
+
+  /* ── FLOW PIPELINE ── */
+  .pipeline {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    position: relative;
+  }
+
+  .pipeline-line {
+    position: absolute;
+    left: 23px;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: linear-gradient(to bottom, var(--accent), var(--purple), var(--green));
+    opacity: 0.3;
+  }
+
+  .stage {
+    display: grid;
+    grid-template-columns: 48px 1fr;
+    gap: 0 24px;
+    position: relative;
+  }
+
+  .stage-dot {
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    z-index: 2;
+    margin-top: 20px;
+  }
+
+  .stage-dot-inner {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 16px var(--accent);
+    transition: all 0.3s;
+  }
+
+  .stage:hover .stage-dot-inner {
+    transform: scale(1.6);
+    box-shadow: 0 0 24px var(--accent2);
+  }
+
+  .stage-body {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 24px 28px;
+    margin: 10px 0;
+    cursor: pointer;
+    transition: all 0.3s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .stage-body::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .stage-body:hover::before, .stage-body.open::before {
+    opacity: 1;
+  }
+
+  .stage-body:hover, .stage-body.open {
+    border-color: var(--border2);
+    background: var(--bg2);
+    transform: translateX(4px);
+  }
+
+  .stage-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .stage-title-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .stage-badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 3px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .badge-blue { background: rgba(59,130,246,0.15); color: var(--accent2); border: 1px solid rgba(59,130,246,0.3); }
+  .badge-green { background: rgba(16,185,129,0.12); color: var(--green2); border: 1px solid rgba(16,185,129,0.3); }
+  .badge-amber { background: rgba(245,158,11,0.12); color: var(--amber2); border: 1px solid rgba(245,158,11,0.3); }
+  .badge-purple { background: rgba(139,92,246,0.12); color: var(--purple2); border: 1px solid rgba(139,92,246,0.3); }
+  .badge-cyan { background: rgba(6,182,212,0.12); color: var(--cyan2); border: 1px solid rgba(6,182,212,0.3); }
+  .badge-red { background: rgba(239,68,68,0.12); color: #f87171; border: 1px solid rgba(239,68,68,0.3); }
+  .badge-pink { background: rgba(236,72,153,0.12); color: #f472b6; border: 1px solid rgba(236,72,153,0.3); }
+
+  .stage-name {
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 600;
+    color: #dce8fc;
+  }
+
+  .stage-short {
+    color: var(--text2);
+    font-size: 13px;
+    margin-top: 6px;
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .stage-short span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .stage-short span::before {
+    content: '·';
+    color: var(--text3);
+  }
+
+  .stage-short span:first-child::before { display: none; }
+
+  .expand-icon {
+    font-size: 20px;
+    color: var(--text3);
+    transition: transform 0.3s;
+    flex-shrink: 0;
+  }
+
+  .stage-body.open .expand-icon {
+    transform: rotate(180deg);
+  }
+
+  .stage-detail {
+    display: none;
+    margin-top: 24px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+  }
+
+  .stage-body.open .stage-detail {
+    display: block;
+  }
+
+  /* ── DETAIL INTERNALS ── */
+  .detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-bottom: 20px;
+  }
+
+  @media (max-width: 640px) {
+    .detail-grid { grid-template-columns: 1fr; }
+  }
+
+  .detail-card {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 18px;
+  }
+
+  .detail-card-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text3);
+    margin-bottom: 12px;
+  }
+
+  .detail-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .detail-list li {
+    font-size: 13px;
+    color: var(--text2);
+    padding-left: 16px;
+    position: relative;
+    line-height: 1.5;
+  }
+
+  .detail-list li::before {
+    content: '▸';
+    position: absolute;
+    left: 0;
+    color: var(--accent);
+    font-size: 10px;
+    top: 3px;
+  }
+
+  .detail-prose {
+    font-size: 14px;
+    color: var(--text2);
+    line-height: 1.8;
+    margin-bottom: 16px;
+  }
+
+  .detail-prose strong {
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  /* ── CODE BLOCK ── */
+  .code-block {
+    background: #050a12;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 18px 20px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.8;
+    overflow-x: auto;
+    margin: 16px 0;
+    position: relative;
+  }
+
+  .code-label {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-size: 10px;
+    color: var(--text3);
+    letter-spacing: 0.1em;
+  }
+
+  .code-block .kw { color: var(--purple2); }
+  .code-block .fn { color: var(--cyan2); }
+  .code-block .str { color: var(--green2); }
+  .code-block .num { color: var(--amber2); }
+  .code-block .cmt { color: var(--text3); font-style: italic; }
+  .code-block .sig { color: var(--accent2); }
+  .code-block .op { color: var(--pink); }
+
+  /* ── METRICS TABLE ── */
+  .metrics-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-family: var(--mono);
+  }
+
+  .metrics-table th {
+    text-align: left;
+    padding: 8px 12px;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--text3);
+    border-bottom: 1px solid var(--border);
+    font-weight: 400;
+  }
+
+  .metrics-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(30,45,71,0.5);
+    color: var(--text2);
+    vertical-align: top;
+  }
+
+  .metrics-table td:first-child {
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  .metrics-table tr:last-child td { border-bottom: none; }
+
+  .val-green { color: var(--green2) !important; }
+  .val-amber { color: var(--amber2) !important; }
+  .val-red { color: #f87171 !important; }
+  .val-blue { color: var(--accent2) !important; }
+
+  /* ── WARNING / INFO BOXES ── */
+  .info-box {
+    border-radius: 6px;
+    padding: 16px 18px;
+    font-size: 13px;
+    line-height: 1.7;
+    margin: 16px 0;
+    display: flex;
+    gap: 12px;
+  }
+
+  .info-box.warn {
+    background: rgba(245,158,11,0.08);
+    border: 1px solid rgba(245,158,11,0.25);
+    color: #d4a030;
+  }
+
+  .info-box.info {
+    background: rgba(59,130,246,0.08);
+    border: 1px solid rgba(59,130,246,0.2);
+    color: var(--accent3);
+  }
+
+  .info-box.critical {
+    background: rgba(239,68,68,0.07);
+    border: 1px solid rgba(239,68,68,0.2);
+    color: #fca5a5;
+  }
+
+  .info-box .icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+
+  /* ── PROCESS NODE CARD ── */
+  .process-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+    margin: 32px 0;
+  }
+
+  .process-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.3s;
+  }
+
+  .process-card::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+  }
+
+  .process-card.c-blue::after { background: var(--accent); }
+  .process-card.c-green::after { background: var(--green); }
+  .process-card.c-amber::after { background: var(--amber); }
+  .process-card.c-purple::after { background: var(--purple); }
+  .process-card.c-cyan::after { background: var(--cyan); }
+
+  .process-card:hover { border-color: var(--border2); }
+
+  .pc-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text3);
+    margin-bottom: 8px;
+  }
+
+  .pc-value {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 600;
+    color: #e8f0fc;
+    line-height: 1.2;
+    margin-bottom: 4px;
+  }
+
+  .pc-desc {
+    font-size: 12px;
+    color: var(--text2);
+    line-height: 1.5;
+  }
+
+  /* ── LPU ARCHITECTURE ── */
+  .arch-diagram {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 28px;
+    margin: 24px 0;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .arch-diagram::before {
+    content: 'LPU SYSTEM SLICE — 2nm N2';
+    position: absolute;
+    top: 12px;
+    right: 16px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text3);
+    letter-spacing: 0.1em;
+  }
+
+  .arch-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+    align-items: stretch;
+  }
+
+  .arch-block {
+    flex: 1;
+    padding: 12px 14px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+    text-align: center;
+    border: 1px solid;
+    line-height: 1.4;
+  }
+
+  .ab-sram { background: rgba(16,185,129,0.1); border-color: rgba(16,185,129,0.3); color: var(--green2); }
+  .ab-simd { background: rgba(59,130,246,0.1); border-color: rgba(59,130,246,0.25); color: var(--accent2); }
+  .ab-inter { background: rgba(139,92,246,0.1); border-color: rgba(139,92,246,0.25); color: var(--purple2); }
+  .ab-ctrl  { background: rgba(245,158,11,0.08); border-color: rgba(245,158,11,0.25); color: var(--amber2); }
+  .ab-net   { background: rgba(6,182,212,0.08); border-color: rgba(6,182,212,0.25); color: var(--cyan2); }
+  .ab-io    { background: rgba(236,72,153,0.08); border-color: rgba(236,72,153,0.25); color: #f9a8d4; }
+
+  .arch-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--text3);
+    text-align: center;
+    letter-spacing: 0.1em;
+    margin: 6px 0 12px;
+    text-transform: uppercase;
+  }
+
+  /* ── FLOW OVERVIEW STRIP ── */
+  .flow-strip {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    overflow-x: auto;
+    padding: 24px 0;
+    scrollbar-width: none;
+    margin-bottom: 48px;
+  }
+
+  .flow-strip::-webkit-scrollbar { display: none; }
+
+  .fs-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .fs-circle {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 2px solid var(--border2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+    font-size: 16px;
+    transition: all 0.3s;
+    cursor: pointer;
+  }
+
+  .fs-item:hover .fs-circle {
+    border-color: var(--accent);
+    background: rgba(59,130,246,0.1);
+    box-shadow: 0 0 20px rgba(59,130,246,0.2);
+  }
+
+  .fs-name {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--text3);
+    letter-spacing: 0.05em;
+    text-align: center;
+    max-width: 60px;
+    line-height: 1.3;
+  }
+
+  .fs-arrow {
+    color: var(--text3);
+    font-size: 18px;
+    padding: 0 4px;
+    margin-top: -20px;
+    flex-shrink: 0;
+  }
+
+  /* ── TABS ── */
+  .tabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+  }
+
+  .tab {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text3);
+    padding: 10px 18px;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+    letter-spacing: 0.05em;
+  }
+
+  .tab:hover { color: var(--text2); }
+  .tab.active { color: var(--accent2); border-bottom-color: var(--accent); }
+
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+
+  /* ── SIGNOFF MATRIX ── */
+  .signoff-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 10px;
+    margin: 20px 0;
+  }
+
+  .signoff-item {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 14px;
+    font-family: var(--mono);
+    font-size: 11px;
+    position: relative;
+  }
+
+  .signoff-item.pass {
+    border-left: 3px solid var(--green);
+  }
+
+  .signoff-item.warn-item {
+    border-left: 3px solid var(--amber);
+  }
+
+  .signoff-item.fail {
+    border-left: 3px solid var(--red);
+  }
+
+  .si-label { color: var(--text3); font-size: 9px; letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 4px; }
+  .si-name { color: var(--text); font-size: 12px; margin-bottom: 3px; }
+  .si-status { font-size: 10px; }
+  .si-status.pass { color: var(--green2); }
+  .si-status.warn-item { color: var(--amber2); }
+  .si-status.fail { color: #f87171; }
+
+  /* ── FOOTER ── */
+  .footer {
+    padding: 48px 24px;
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text3);
+    letter-spacing: 0.05em;
+    border-top: 1px solid var(--border);
+  }
+
+  .footer a { color: var(--accent2); text-decoration: none; }
+
+  /* ── HORIZONTAL RULE ── */
+  .hr { height: 1px; background: var(--border); margin: 24px 0; }
+
+  /* ── GLOSSARY PILL ── */
+  abbr {
+    border-bottom: 1px dotted var(--accent);
+    cursor: help;
+    text-decoration: none;
+    color: inherit;
+  }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 768px) {
+    .section-header { flex-direction: column; gap: 10px; }
+    .pipeline-line { display: none; }
+    .stage { grid-template-columns: 24px 1fr; gap: 0 12px; }
+    .stage-dot { width: 24px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════ HERO -->
+<section class="hero">
+  <div class="hero-grid"></div>
+  <div class="hero-glow"></div>
+  <div style="position:relative; z-index:2;">
+    <div class="hero-label">Deep Technical Walkthrough · VLSI Design</div>
+    <h1>
+      RTL <span class="arrow">→</span> GDSII<br>
+      <span class="nm">2nm AI Inference Chip</span>
+    </h1>
+    <p class="hero-sub">
+      A complete engineering walkthrough of every stage in the physical design flow — grounded in TSMC N2 GAA nanosheet technology, and architected around the Groq LPU's deterministic, SRAM-first inference paradigm.
+    </p>
+    <div class="hero-chips">
+      <span class="chip green">TSMC N2 · GAAFET · Q4 2025 HVM</span>
+      <span class="chip blue">230 MB On-Chip SRAM · 80 TB/s Bandwidth</span>
+      <span class="chip amber">15% Density Gain vs N3E · 30% Lower Power</span>
+    </div>
+    <div class="scroll-cue">
+      <span>BEGIN FLOW</span>
+      <div class="arrow-down"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════ NAV -->
+<nav class="sticky-nav">
+  <a class="nav-item active" href="#context">Context</a>
+  <a class="nav-item" href="#flow">Full Flow</a>
+  <a class="nav-item" href="#rtl">RTL Spec</a>
+  <a class="nav-item" href="#synthesis">Synthesis</a>
+  <a class="nav-item" href="#pnr">PnR</a>
+  <a class="nav-item" href="#verification">Verification</a>
+  <a class="nav-item" href="#signoff">Signoff</a>
+  <a class="nav-item" href="#tape">Tapeout</a>
+</nav>
+
+<!-- ═══════════════════════════════════════════════════ CONTEXT -->
+<div id="context" class="section">
+<div class="container">
+  <div class="section-header">
+    <span class="section-num">00</span>
+    <div class="section-title-block">
+      <div class="section-tag">Architecture Context</div>
+      <div class="section-title">Why <span class="highlight">Groq's LPU</span> on TSMC N2?</div>
+      <p class="section-desc">
+        The Groq Language Processing Unit is a deterministic, software-first ASIC that eliminates caches, branch predictors, and runtime arbitration — replacing them with a compiler-directed, statically-scheduled "conveyor belt" architecture over dense on-chip SRAM. Designing its successor on TSMC N2 is a deliberate choice with deep physical design implications.
+      </p>
+    </div>
+  </div>
+
+  <!-- LPU Architecture Diagram -->
+  <div class="arch-diagram">
+    <div class="arch-row">
+      <div class="arch-block ab-sram" style="flex:3">📦 SRAM BANKS — 230 MB distributed<br><span style="font-size:9px;opacity:0.7">38 Mb/mm² density on N2 · Weight stationary, no DRAM off-chip</span></div>
+    </div>
+    <div class="arch-label">↑ statically allocated weight + activation tensors ↓</div>
+    <div class="arch-row">
+      <div class="arch-block ab-simd" style="flex:2">⚡ MXU SIMD LANES<br><span style="font-size:9px;opacity:0.7">INT8 / FP16 / BF16 · TruePoint numerics</span></div>
+      <div class="arch-block ab-inter">🔄 Conveyor Interconnect<br><span style="font-size:9px;opacity:0.7">Deterministic NoC · compiler-scheduled</span></div>
+    </div>
+    <div class="arch-label">↑ no runtime reordering — all dataflow is statically known ↓</div>
+    <div class="arch-row">
+      <div class="arch-block ab-ctrl" style="flex:1">🎛 Sequencer / VLIW Controller<br><span style="font-size:9px;opacity:0.7">Compiler-emitted instruction stream</span></div>
+      <div class="arch-block ab-net" style="flex:1">🌐 Chip-to-Chip Links<br><span style="font-size:9px;opacity:0.7">25.6 Tb/s aggregate rack</span></div>
+      <div class="arch-block ab-io" style="flex:1">🔌 PCIe 5.0 + HBM3e IF<br><span style="font-size:9px;opacity:0.7">Chiplet-ready on N2P / A16</span></div>
+    </div>
+  </div>
+
+  <!-- N2 Process Specs -->
+  <div class="process-grid">
+    <div class="process-card c-blue">
+      <div class="pc-label">Transistor Architecture</div>
+      <div class="pc-value">GAA<br><span style="font-size:14px">Nanosheet</span></div>
+      <div class="pc-desc">Gate surrounds channel on all 4 sides. Superior electrostatic control vs FinFET. Tunable channel width per cell via NanoFlex DTCO.</div>
+    </div>
+    <div class="process-card c-green">
+      <div class="pc-label">SRAM Density</div>
+      <div class="pc-value">38 Mb<br><span style="font-size:14px">per mm²</span></div>
+      <div class="pc-desc">Record density for a leading-edge node. Vmin ≈ 0.4V, enabling stable read/write at near-threshold voltage. Critical for LPU's 230 MB on-die.</div>
+    </div>
+    <div class="process-card c-amber">
+      <div class="pc-label">Power vs N3E</div>
+      <div class="pc-value">−25–30%</div>
+      <div class="pc-desc">At iso-frequency and iso-area. Or +10–15% performance at same power. Backside power rail on A16 derivative adds further PDN benefit.</div>
+    </div>
+    <div class="process-card c-purple">
+      <div class="pc-label">Density vs N3E</div>
+      <div class="pc-value">+15%</div>
+      <div class="pc-desc">Mixed chip density (50% logic / 30% SRAM / 20% analog). Logic-only blocks see up to +20%. SHPMIM capacitors halve PDN parasitics.</div>
+    </div>
+    <div class="process-card c-cyan">
+      <div class="pc-label">HVM Status</div>
+      <div class="pc-value">Q4 2025</div>
+      <div class="pc-desc">Volume production began at TSMC Fab 22 (Kaohsiung). Fastest customer NTO ramp in TSMC history — 4× the N5 adoption rate at same stage.</div>
+    </div>
+  </div>
+
+  <div class="info-box info">
+    <span class="icon">ℹ</span>
+    <div><strong>Design insight:</strong> The LPU's massive SRAM block is the hardest physical design challenge on N2. At 38 Mb/mm², you can pack ~230 MB into roughly 6 mm² — but SRAM is the stiffest IR-drop and thermal concentration point on the die, and it barely scales between nodes. Every floorplan decision revolves around SRAM placement, power delivery, and thermal spreading.</div>
+  </div>
+</div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════ FLOW OVERVIEW -->
+<div id="flow" class="section">
+<div class="container">
+  <div class="section-header">
+    <span class="section-num">01</span>
+    <div class="section-title-block">
+      <div class="section-tag">The Complete Flow</div>
+      <div class="section-title">RTL <span class="highlight">→</span> GDSII Pipeline</div>
+      <p class="section-desc">
+        From a behavioral SystemVerilog description of a matrix-multiply unit to a mask-ready GDSII database: every stage in sequence. Click any stage below to expand the full technical detail.
+      </p>
+    </div>
+  </div>
+
+  <!-- Flow strip -->
+  <div class="flow-strip">
+    <div class="fs-item" onclick="scrollTo('#rtl')"><div class="fs-circle">📝</div><div class="fs-name">RTL Spec</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item"><div class="fs-circle">🔍</div><div class="fs-name">Lint & CDC</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item" onclick="scrollTo('#synthesis')"><div class="fs-circle">⚙️</div><div class="fs-name">Synthesis</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item"><div class="fs-circle">🎯</div><div class="fs-name">DFT</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item" onclick="scrollTo('#pnr')"><div class="fs-circle">🗺</div><div class="fs-name">Floorplan</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item"><div class="fs-circle">📍</div><div class="fs-name">Place</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item"><div class="fs-circle">🔗</div><div class="fs-name">CTS</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item"><div class="fs-circle">🛤</div><div class="fs-name">Route</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item" onclick="scrollTo('#verification')"><div class="fs-circle">✅</div><div class="fs-name">STA</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item" onclick="scrollTo('#signoff')"><div class="fs-circle">🔒</div><div class="fs-name">DRC/LVS</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item"><div class="fs-circle">🔬</div><div class="fs-name">Parasitic</div></div>
+    <div class="fs-arrow">→</div>
+    <div class="fs-item" onclick="scrollTo('#tape')"><div class="fs-circle">📤</div><div class="fs-name">Tapeout</div></div>
+  </div>
+
+  <!-- ─── PIPELINE STAGES ─── -->
+  <div class="pipeline">
+    <div class="pipeline-line"></div>
+
+    <!-- STAGE 1: RTL Design -->
+    <div class="stage" id="rtl">
+      <div class="stage-dot"><div class="stage-dot-inner"></div></div>
+      <div class="stage-body" onclick="toggleStage(this)">
+        <div class="stage-header">
+          <div>
+            <div class="stage-title-row">
+              <span class="stage-badge badge-blue">Stage 1</span>
+              <span class="stage-name">RTL Design &amp; Micro-Architecture</span>
+            </div>
+            <div class="stage-short">
+              <span>SystemVerilog / VHDL</span>
+              <span>Micro-arch specification</span>
+              <span>Design intent documentation</span>
+              <span>IP integration</span>
+            </div>
+          </div>
+          <div class="expand-icon">⌄</div>
+        </div>
+        <div class="stage-detail">
+          <div class="detail-prose">
+            For our LPU-style AI chip, RTL design begins not with code but with a <strong>compiler-first architectural specification</strong>. Groq's methodology was to design the compiler before touching the hardware — the RTL must be the silicon expression of what the compiler already schedules. Every datapath, every interconnect width, every SRAM port count is determined by the compiler's knowledge of the instruction set.
+          </div>
+          <div class="detail-prose">
+            The top-level block is the <strong>Matrix Execution Unit (MXU)</strong> — a 512×512 systolic array of INT8 multiply-accumulate (MAC) elements operating on BF16 accumulators. Surrounding it: 230 MB of distributed SRAM organized as weight-stationary banks (64-bank, 256-bit wide), a VLIW sequencer, a deterministic 2D mesh NoC, and chip-to-chip SerDes ports.
+          </div>
+          <div class="detail-grid">
+            <div class="detail-card">
+              <div class="detail-card-title">RTL Source Structure</div>
+              <ul class="detail-list">
+                <li><code>mxu_top.sv</code> — 512×512 systolic array</li>
+                <li><code>sram_bank_256b.sv</code> — parameterised weight bank (×64)</li>
+                <li><code>noc_router.sv</code> — 5-port deterministic router</li>
+                <li><code>vliw_sequencer.sv</code> — static dispatch engine</li>
+                <li><code>serdes_phy.sv</code> — 112G chip-to-chip PHY wrapper</li>
+                <li><code>pmu.sv</code> — power management FSM</li>
+                <li><code>ai_chip_top.sv</code> — top-level integration</li>
+              </ul>
+            </div>
+            <div class="detail-card">
+              <div class="detail-card-title">N2-Specific Design Constraints</div>
+              <ul class="detail-list">
+                <li>NanoFlex DTCO: mix HP/LP cells per sub-block</li>
+                <li>SRAM Vmin ≈ 0.4V — level-shifters at 0.55V boundary</li>
+                <li>Max freq target: 1.2 GHz MXU core, 2.0 GHz SerDes</li>
+                <li>No async clocks — fully synchronous single-clock domain (LPU principle)</li>
+                <li>SHPMIM decap cells specified in power grid RTL intent</li>
+                <li>All resets synchronous — eliminates CDC complexity</li>
+              </ul>
+            </div>
+          </div>
+          <div class="code-block">
+            <span class="code-label">mxu_pe.sv — Processing Element</span>
+<span class="cmt">// N2-optimised PE: BF16 accumulator, INT8 multiplier</span>
+<span class="cmt">// NanoFlex: HP cell for critical path, LP for accumulator registers</span>
+<span class="kw">module</span> <span class="fn">mxu_pe</span> #(<span class="kw">parameter</span> <span class="num">int</span> IN_W = <span class="num">8</span>, ACC_W = <span class="num">16</span>) (
+  <span class="kw">input</span>  <span class="kw">logic</span>               clk, rst_n,
+  <span class="kw">input</span>  <span class="kw">logic</span> [IN_W-<span class="num">1</span>:<span class="num">0</span>]   weight_i, act_i,   <span class="cmt">// from SRAM banks</span>
+  <span class="kw">input</span>  <span class="kw">logic</span> [ACC_W-<span class="num">1</span>:<span class="num">0</span>]   acc_in,            <span class="cmt">// from north neighbour</span>
+  <span class="kw">input</span>  <span class="kw">logic</span>               acc_clear,
+  <span class="kw">output</span> <span class="kw">logic</span> [ACC_W-<span class="num">1</span>:<span class="num">0</span>]   acc_out            <span class="cmt">// to south neighbour</span>
+);
+  <span class="kw">logic</span> signed [<span class="num">15</span>:<span class="num">0</span>] product;
+  <span class="kw">assign</span> product = $signed(weight_i) * $signed(act_i);  <span class="cmt">// INT8×INT8→INT16</span>
+
+  <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clk) <span class="kw">begin</span>
+    <span class="kw">if</span> (!rst_n || acc_clear)
+      acc_out &lt;= <span class="str">'0</span>;
+    <span class="kw">else</span>
+      acc_out &lt;= acc_in + ACC_W'(product);  <span class="cmt">// BF16 accumulate</span>
+  <span class="kw">end</span>
+<span class="kw">endmodule</span></div>
+          <div class="info-box warn">
+            <span class="icon">⚠</span>
+            <div><strong>LPU-critical design rule:</strong> No latches, no gated clocks at PE level — all power gating is coarse-grained at bank level, not cell level. The compiler's static schedule means every PE knows its idle windows; hardware power management FSMs would introduce non-determinism.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE 2: Lint + CDC -->
+    <div class="stage">
+      <div class="stage-dot"><div class="stage-dot-inner" style="background:var(--cyan)"></div></div>
+      <div class="stage-body" onclick="toggleStage(this)">
+        <div class="stage-header">
+          <div>
+            <div class="stage-title-row">
+              <span class="stage-badge badge-cyan">Stage 2</span>
+              <span class="stage-name">Lint, CDC &amp; Formal Property Checking</span>
+            </div>
+            <div class="stage-short">
+              <span>Siemens Questa Lint / SpyGlass</span>
+              <span>CDC analysis</span>
+              <span>Formal: JasperGold</span>
+              <span>SystemVerilog Assertions</span>
+            </div>
+          </div>
+          <div class="expand-icon">⌄</div>
+        </div>
+        <div class="stage-detail">
+          <div class="detail-prose">
+            Before synthesis, the RTL must be provably clean. For an LPU-class design, CDC is trivially clean (single clock domain by architecture), but <strong>structural lint</strong> and <strong>formal property verification</strong> are non-negotiable. On N2, a synthesis-invisible latch or undefined combinational path gets silicon — there is no runtime safety net.
+          </div>
+          <div class="detail-grid">
+            <div class="detail-card">
+              <div class="detail-card-title">Lint Checks (Critical)</div>
+              <ul class="detail-list">
+                <li>Incomplete case/if without default — X-propagation risk</li>
+                <li>Inferred latches — zero tolerance</li>
+                <li>Signed/unsigned mismatch in accumulator paths</li>
+                <li>Multi-driven nets (especially SRAM ports)</li>
+                <li>Reset domain coverage — every register must have a deterministic reset</li>
+                <li>Undriven inputs / floating outputs to SRAM macros</li>
+              </ul>
+            </div>
+            <div class="detail-card">
+              <div class="detail-card-title">Formal Properties (SVA)</div>
+              <ul class="detail-list">
+                <li><code>assert</code>: acc_out == f(weight, act, acc_in) ∀ cycles</li>
+                <li><code>assert</code>: SRAM read address always in-bounds</li>
+                <li><code>assert</code>: No MXU overflow — saturation logic verified</li>
+                <li><code>assume</code>: compiler guarantees no back-to-back writes to same SRAM bank</li>
+                <li>Coverage: all FSM state transitions reachable</li>
+                <li>Liveness: sequencer never deadlocks under valid program</li>
+              </ul>
+            </div>
+          </div>
+          <div class="info-box info">
+            <span class="icon">ℹ</span>
+            <div>The Siemens Questa One Agentic Toolkit (Feb 2026) automates the CDC and Lint agent chain — the RTL Code Agent cleans style violations, the Lint Agent identifies and auto-corrects rule violations, and the CDC Agent verifies crossing integrity, all in a governance-gated pipeline.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE 3: SYNTHESIS -->
+    <div class="stage" id="synthesis">
+      <div class="stage-dot"><div class="stage-dot-inner" style="background:var(--purple)"></div></div>
+      <div class="stage-body" onclick="toggleStage(this)">
+        <div class="stage-header">
+          <div>
+            <div class="stage-title-row">
+              <span class="stage-badge badge-purple">Stage 3</span>
+              <span class="stage-name">Logic Synthesis</span>
+            </div>
+            <div class="stage-short">
+              <span>Synopsys Design Compiler Ultra / Genus</span>
+              <span>N2 Standard Cell Library</span>
+              <span>SDC constraints</span>
+              <span>Netlist + scan chains</span>
+            </div>
+          </div>
+          <div class="expand-icon">⌄</div>
+        </div>
+        <div class="stage-detail">
+          <div class="detail-prose">
+            Synthesis maps the RTL onto <strong>TSMC N2 standard cells</strong> — a library of pre-characterized logic gates built from GAA nanosheet transistors. The TSMC N2 NanoFlex library provides three cell flavors: <strong>HP</strong> (high-performance, larger channel width for max drive strength), <strong>LP</strong> (low-power, minimal leakage for non-critical registers), and <strong>HD</strong> (high-density, minimum area). For the MXU's critical multiply path, HP cells dominate. For the 230 MB SRAM accumulator pipeline, HD/LP cells are mixed.
+          </div>
+          <div class="detail-prose">
+            The synthesis run operates in <strong>three passes</strong>: (1) compile for logic optimization ignoring timing, (2) compile_ultra with path-based analysis for timing closure, (3) incremental optimization targeting the worst-negative-slack paths in the MXU systolic array diagonal.
+          </div>
+          <div class="detail-grid">
+            <div class="detail-card">
+              <div class="detail-card-title">Synthesis Targets (MXU Core)</div>
+              <table class="metrics-table">
+                <tr><th>Metric</th><th>Target</th></tr>
+                <tr><td>Clock Period</td><td class="val-green">833 ps (1.2 GHz)</td></tr>
+                <tr><td>Target WNS</td><td class="val-green">+50 ps margin</td></tr>
+                <tr><td>Cell Area</td><td class="val-blue">≤ 18 mm² incl. SRAM</td></tr>
+                <tr><td>Leakage Power</td><td class="val-green">≤ 8W @ 0.75V</td></tr>
+                <tr><td>Dynamic Power</td><td class="val-amber">≤ 150W TDP total chip</td></tr>
+                <tr><td>DRC violations</td><td class="val-green">Zero post-synthesis</td></tr>
+              </table>
+            </div>
+            <div class="detail-card">
+              <div class="detail-card-title">SDC Constraint Excerpts</div>
+              <ul class="detail-list">
+                <li><code>create_clock -period 0.833 [get_ports clk]</code></li>
+                <li>Input delay: 0.2 ns from SRAM read port</li>
+                <li>Output delay: 0.15 ns to downstream accumulator</li>
+                <li><code>set_max_fanout 8</code> on all NoC control signals</li>
+                <li>False paths: JTAG / scan enable to all data paths</li>
+                <li>SRAM macro timing: <code>set_dont_touch sram_*</code></li>
+              </ul>
+            </div>
+          </div>
+          <div class="code-block">
+            <span class="code-label">synthesis summary output</span>
+<span class="cmt">## Synopsys DC-Ultra — N2 NanoFlex Library compile_ultra pass 3</span>
+<span class="sig">Design</span>: ai_chip_top
+<span class="sig">Technology</span>: tsmc_n2_nanoflex_tt_0p75v_25c
+<span class="sig">Cell count</span>: 42,810,448 std cells  (<span class="num">38.4M</span> logic + <span class="num">4.4M</span> DFT)
+<span class="sig">Area</span>:  14.72 mm² logic  + 6.04 mm² SRAM macros = <span class="num">20.76</span> mm² total
+<span class="sig">WNS</span>:  <span class="num">+62</span> ps  (slack positive ✓)
+<span class="sig">TNS</span>:  <span class="num">0</span> ps
+<span class="sig">Leakage</span>: <span class="num">6.8</span> W @ SS / <span class="num">9.1</span> W @ FF corner
+<span class="sig">Scan chains</span>: <span class="num">128</span> chains × <span class="num">334,456</span> flops = <span class="num">42.8M</span> total
+<span class="sig">DFT coverage</span>: <span class="num">98.4</span>%  (SRAM test via MBIST excluded)</span></div>
+          <div class="info-box warn">
+            <span class="icon">⚠</span>
+            <div><strong>N2-specific synthesis warning:</strong> GAA nanosheet cells have higher input capacitance per drive strength than N3E FinFETs. Synthesis must run with N2-calibrated wire load models — using old FinFET models underestimates net delay by 8–12%, causing post-layout timing surprises. Confirm with TSMC's N2 NanoFlex characterisation kit before any tapeout run.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE 4: DFT -->
+    <div class="stage">
+      <div class="stage-dot"><div class="stage-dot-inner" style="background:var(--amber)"></div></div>
+      <div class="stage-body" onclick="toggleStage(this)">
+        <div class="stage-header">
+          <div>
+            <div class="stage-title-row">
+              <span class="stage-badge badge-amber">Stage 4</span>
+              <span class="stage-name">Design for Test (DFT)</span>
+            </div>
+            <div class="stage-short">
+              <span>Scan insertion</span>
+              <span>MBIST for SRAM</span>
+              <span>LBIST</span>
+              <span>IEEE 1687 IJTAG</span>
+              <span>ATPG pattern generation</span>
+            </div>
+          </div>
+          <div class="expand-icon">⌄</div>
+        </div>
+        <div class="stage-detail">
+          <div class="detail-prose">
+            At 2nm with 42 billion cells and 230 MB of SRAM, testability is an existential cost concern. A single undetected stuck-at fault in the MXU's accumulator chain produces silent numerical errors in AI inference — the hardest class of post-silicon failure to diagnose. DFT must achieve near-100% structural coverage.
+          </div>
+          <div class="detail-grid">
+            <div class="detail-card">
+              <div class="detail-card-title">Scan Strategy</div>
+              <ul class="detail-list">
+                <li>128 scan chains, balanced for 1.2 ns launch-capture (at-speed)</li>
+                <li>Compression: 128× using Synopsys EDT / Mentor Tessent</li>
+                <li>Shift frequency: 100 MHz (slow) + 1.2 GHz (at-speed) modes</li>
+                <li>Boundary scan: IEEE 1149.1 JTAG on all chip-to-chip I/O</li>
+                <li>IEEE 1687 IJTAG for modular access to embedded instruments</li>
+              </ul>
+            </div>
+            <div class="detail-card">
+              <div class="detail-card-title">SRAM BIST</div>
+              <ul class="detail-list">
+                <li>MBIST controller per 16-bank SRAM cluster (×4 controllers)</li>
+                <li>Algorithms: MARCH-C−, MATS+, Checkerboard, Walkpat</li>
+                <li>Repair logic: 8 redundant rows + 4 redundant columns per bank</li>
+                <li>E-fuse bitcell map for post-repair column remapping</li>
+                <li>Test time target: ≤ 90 seconds full SRAM coverage</li>
+              </ul>
+            </div>
+          </div>
+          <div class="detail-prose">
+            ATPG patterns are generated targeting: <strong>stuck-at</strong> (target: 99.5%), <strong>transition delay</strong> (at-speed, target: 97%), and <strong>cell-aware</strong> patterns for N2's GAA nanosheet cell models (defect-specific tests not possible with traditional FinFET models). The cell-aware step is mandatory on N2 due to novel failure mechanisms associated with nanosheet stacking (nano-bridge defects, sheet delamination).
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE 5: FLOORPLANNING -->
+    <div class="stage" id="pnr">
+      <div class="stage-dot"><div class="stage-dot-inner" style="background:var(--green)"></div></div>
+      <div class="stage-body" onclick="toggleStage(this)">
+        <div class="stage-header">
+          <div>
+            <div class="stage-title-row">
+              <span class="stage-badge badge-green">Stage 5</span>
+              <span class="stage-name">Floorplanning &amp; Power Planning</span>
+            </div>
+            <div class="stage-short">
+              <span>Cadence Innovus / Cerebrus AI Studio</span>
+              <span>SRAM macro placement</span>
+              <span>PDN design</span>
+              <span>IR-drop budget</span>
+            </div>
+          </div>
+          <div class="expand-icon">⌄</div>
+        </div>
+        <div class="stage-detail">
+          <div class="detail-prose">
+            Floorplanning on an LPU-class N2 chip is <strong>dominated by SRAM placement</strong>. The 230 MB of weight SRAM (64 banks × 4 MB each, 256-bit wide ports) must be laid out around the MXU array such that the maximum SRAM-to-PE wire length is minimised — every picosecond of wire delay directly reduces the achievable MAC throughput. The target layout forms a <strong>"ring" topology</strong>: SRAM banks surrounding the MXU array on all four sides, with the NoC routers at the corners.
+          </div>
+          <div class="detail-prose">
+            Power planning is equally critical. The MXU sustains 150 W total chip TDP at 0.75V, implying a current draw of 200A. The TSMC N2 SHPMIM capacitors (>2× density vs prior generation) are distributed as decap fills throughout the design, providing local charge reservoirs. Backside power delivery (BSPDN) is available on the A16 derivative — for N2 we rely on a conventional top-metal power grid using M12–M15 (the ultra-thick routing layers).
+          </div>
+          <div class="detail-grid">
+            <div class="detail-card">
+              <div class="detail-card-title">Floorplan Parameters</div>
+              <table class="metrics-table">
+                <tr><th>Parameter</th><th>Value</th></tr>
+                <tr><td>Die size</td><td class="val-blue">8.2 mm × 7.6 mm</td></tr>
+                <tr><td>Core utilisation</td><td class="val-amber">68% (leaves routing headroom)</td></tr>
+                <tr><td>SRAM area</td><td class="val-green">6.04 mm² (44 banks occupied)</td></tr>
+                <tr><td>Logic area (MXU)</td><td class="val-green">8.1 mm²</td></tr>
+                <tr><td>I/O ring</td><td class="val-blue">1.5 mm border</td></tr>
+                <tr><td>Voltage domains</td><td class="val-amber">3 (MXU: 0.75V, SRAM: 0.55V, I/O: 1.8V)</td></tr>
+              </table>
+            </div>
+            <div class="detail-card">
+              <div class="detail-card-title">PDN Design (Power Grid)</div>
+              <ul class="detail-list">
+                <li>M12/M13: 4 µm wide stripes, 40 µm pitch (VDD/VSS)</li>
+                <li>M14/M15: 8 µm wide power rings around die</li>
+                <li>Via stacks M1→M15: every 50 µm grid intersection</li>
+                <li>SHPMIM decap: 200 pF/µm² target density in MXU core</li>
+                <li>IR-drop budget: ≤ 30 mV peak dynamic drop @ 1.2 GHz burst</li>
+                <li>Electromigration: M12 current density ≤ 1.8 mA/µm (N2 TM limit)</li>
+              </ul>
+            </div>
+          </div>
+          <div class="info-box info">
+            <span class="icon">ℹ</span>
+            <div><strong>Cadence Cerebrus AI Studio</strong> (2026) automates multi-block floorplanning for exactly this scenario — a single engineer simultaneously optimising the SRAM cluster layout, the MXU array, and the I/O ring using RL-based macro placement. Documented results: 5–10× faster delivery, 5% die area reduction at comparable PPA to manual flow.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE 6: PLACE & ROUTE -->
+    <div class="stage">
+      <div class="stage-dot"><div class="stage-dot-inner" style="background:var(--green)"></div></div>
+      <div class="stage-body" onclick="toggleStage(this)">
+        <div class="stage-header">
+          <div>
+            <div class="stage-title-row">
+              <span class="stage-badge badge-green">Stage 6</span>
+              <span class="stage-name">Placement, CTS &amp; Global Routing</span>
+            </div>
+            <div class="stage-short">
+              <span>Cadence Innovus / Synopsys ICC2</span>
+              <span>Timing-driven placement</span>
+              <span>H-tree CTS</span>
+              <span>Global + detail route</span>
+            </div>
+          </div>
+          <div class="expand-icon">⌄</div>
+        </div>
+        <div class="stage-detail">
+          <div class="detail-prose">
+            <strong>Placement</strong> maps 42.8 million standard cells into the core area with timing awareness. The MXU systolic array has a highly regular, pipelined structure — the placer must honour the systolic data flow geometry (cells processing row N must be physically adjacent to cells processing row N+1). This is enforced via <strong>placement blockages</strong> and <strong>relative placement constraints</strong> defined in the floorplan.
+          </div>
+          <div class="detail-prose">
+            <strong>Clock Tree Synthesis (CTS)</strong> on N2 is one of the most demanding sub-steps. The 1.2 GHz clock with a 42.8M flip-flop load requires an H-tree topology with ≤ 80 ps clock skew across the full die. N2's GAA cells have lower clock buffer drive strength than equivalent FinFET cells at the same footprint — the CTS tool must use wider buffers (or additional buffer levels) to meet the skew target.
+          </div>
+          <div class="detail-grid">
+            <div class="detail-card">
+              <div class="detail-card-title">Placement Constraints</div>
+              <ul class="detail-list">
+                <li>MXU PE array: uniform 4.8 µm row pitch, row-aligned</li>
+                <li>SRAM interface FFs: must be within 15 µm of SRAM macro edge</li>
+                <li>Scan chain ordering: preserve for at-speed test SI/SO paths</li>
+                <li>Decap cell filling: 30% of whitespace post-placement</li>
+                <li>Well-tap cells: max 50 µm spacing (N2 latch-up rule)</li>
+              </ul>
+            </div>
+            <div class="detail-card">
+              <div class="detail-card-title">CTS Targets</div>
+              <ul class="detail-list">
+                <li>Topology: Mesh-augmented H-tree (N2 recommended for >1 GHz)</li>
+                <li>Skew target: ≤ 80 ps across all capture FFs</li>
+                <li>Clock latency: 600 ± 40 ps (source to leaf)</li>
+                <li>Clock power: ≤ 18% of dynamic total</li>
+                <li>Buffer sizing: use N2-HP CK buffers on trunk; N2-LP on leaf</li>
+              </ul>
+            </div>
+          </div>
+          <div class="detail-prose">
+            <strong>Global Routing</strong> allocates routing tracks and identifies congestion hotspots before actual metal assignment. N2 has 15+ metal layers — M1–M4 for local cell-to-cell wiring, M5–M9 for block-level distribution, M10–M11 for clock and power straps, M12–M15 for top-level power grid. The NoC's long-range interconnect preferentially uses M8/M9 to avoid the dense local routing layers.
+          </div>
+          <div class="detail-prose">
+            <strong>Detail Routing</strong> completes the physical wires. On N2, design rules include: minimum M1 width = 10 nm, minimum M1 spacing = 10 nm, via-enclosure rules stricter than N3E due to GAA process topology. Total route iterations typically require 4–8 ECO passes before meeting all DRC and timing simultaneously.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE 7: VERIFICATION / STA -->
+    <div class="stage" id="verification">
+      <div class="stage-dot"><div class="stage-dot-inner" style="background:var(--amber)"></div></div>
+      <div class="stage-body" onclick="toggleStage(this)">
+        <div class="stage-header">
+          <div>
+            <div class="stage-title-row">
+              <span class="stage-badge badge-amber">Stage 7</span>
+              <span class="stage-name">Static Timing Analysis (STA) &amp; Power Sign-off</span>
+            </div>
+            <div class="stage-short">
+              <span>Synopsys PrimeTime</span>
+              <span>SPEF parasitic extraction</span>
+              <span>Multi-corner multi-mode</span>
+              <span>Vectorless power (PrimePower)</span>
+            </div>
+          </div>
+          <div class="expand-icon">⌄</div>
+        </div>
+        <div class="stage-detail">
+          <div class="detail-prose">
+            Static timing analysis is performed <strong>post-route with SPEF parasitics</strong> — the actual extracted RC of every wire and via, not estimates. For an N2 chip at 1.2 GHz, even a 5 fF parasitic capacitance difference on a critical path represents 6+ ps of timing error. STA must sign off across <strong>all PVT corners</strong> of the N2 process.
+          </div>
+          <div class="detail-prose">
+            N2 requires analysis across at minimum <strong>6 PVT corners</strong>: TT/0.75V/25°C (nominal), SS/0.72V/125°C (worst-case setup), FF/0.77V/-40°C (worst-case hold), SSGNP/0.7V/125°C (slow-N slow-P with power noise), FFGNP/0.77V/-40°C, and the on-die variation (OCV) statistical corner (POCV with sigma = 2σ). On TSMC N2 NanoFlex designs, the Vt-sigma improvement means tighter POCV distributions than N3E — but this must be verified with TSMC's N2-specific POCV tables.
+          </div>
+          <div class="detail-grid">
+            <div class="detail-card">
+              <div class="detail-card-title">STA Sign-off Checklist</div>
+              <ul class="detail-list">
+                <li>WNS ≥ 0 ps at worst setup corner (SS/0.72V/125°C)</li>
+                <li>TNS = 0 ps (zero slack violations)</li>
+                <li>Hold margin ≥ 50 ps at FF corner with CTS uncertainty</li>
+                <li>Clock skew ≤ 80 ps verified post-route (vs pre-route CTS)</li>
+                <li>Input/output delays meet SoC interface spec (PCIe 5.0 timing)</li>
+                <li>Crosstalk-induced delta-delay within 20 ps on any path</li>
+              </ul>
+            </div>
+            <div class="detail-card">
+              <div class="detail-card-title">Power Analysis</div>
+              <ul class="detail-list">
+                <li>Vectorless dynamic power: 143 W @ 1.2 GHz (TT/0.75V/25°C)</li>
+                <li>MXU array: 89 W (62% of total — expected)</li>
+                <li>SRAM read/write: 28 W (leakage dominated)</li>
+                <li>Clock tree: 22 W (18% — verify CTS power budget)</li>
+                <li>Peak current: 198 A — verify PDN electromigration</li>
+                <li>IR-drop peak: 27 mV (≤ 30 mV spec — pass)</li>
+              </ul>
+            </div>
+          </div>
+          <div class="code-block">
+            <span class="code-label">PrimeTime report excerpt</span>
+<span class="cmt">## MCMM STA — Post-route SPEF — N2 NanoFlex SS/0.72V/125C</span>
+<span class="sig">Startpoint</span>: sram_bank_31/DOUT[255] (rising edge-triggered)
+<span class="sig">Endpoint</span>:   mxu_pe_255_255/weight_i (rising edge FF)
+<span class="sig">Path Group</span>: CLK_1200MHz
+
+  <span class="cmt">clock CLK (rise edge)           0.000    0.000</span>
+  SRAM_CLK_LATENCY                         0.612
+  sram_bank_31/DOUT[255] (out)             0.612    0.000  &lt;-- SRAM access time: 0.81ns spec
+  wire (M6 → M4, 48µm)                    0.038    0.038  &lt;-- extracted SPEF
+  BUF_HP_N2 (N2 HP buffer)                0.009    0.047
+  mxu_pe_255_255/weight_i (in)            0.659    --
+
+<span class="sig">Data required time</span>                        0.833 (period)
+<span class="sig">Data arrival time</span>                         0.659
+<span class="op">Slack (MET)</span>:                              +<span class="num">0.174</span> ns  ✓</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE 8: SIGNOFF -->
+    <div class="stage" id="signoff">
+      <div class="stage-dot"><div class="stage-dot-inner" style="background:var(--red)"></div></div>
+      <div class="stage-body" onclick="toggleStage(this)">
+        <div class="stage-header">
+          <div>
+            <div class="stage-title-row">
+              <span class="stage-badge badge-red">Stage 8</span>
+              <span class="stage-name">Physical Verification: DRC, LVS, ERC, Antenna</span>
+            </div>
+            <div class="stage-short">
+              <span>Siemens Calibre</span>
+              <span>2500+ N2 DRC rules</span>
+              <span>LVS vs schematic</span>
+              <span>Antenna violation repair</span>
+            </div>
+          </div>
+          <div class="expand-icon">⌄</div>
+        </div>
+        <div class="stage-detail">
+          <div class="detail-prose">
+            Physical verification on TSMC N2 is the most exhaustive in the industry. The N2 DRC ruleset contains over <strong>2,500 rules</strong> — roughly double the N5 ruleset — driven by the GAA nanosheet transistor stack and the extreme density of local interconnect. Siemens Calibre running on a 256-core server takes 14–20 hours for a full-chip DRC run on an 80 mm² die. Hierarchical DRC (using a pre-checked cell block database) reduces this to 4–6 hours.
+          </div>
+
+          <div class="tabs">
+            <div class="tab active" onclick="switchTab(this, 'drc-tab')">DRC</div>
+            <div class="tab" onclick="switchTab(this, 'lvs-tab')">LVS</div>
+            <div class="tab" onclick="switchTab(this, 'ant-tab')">Antenna</div>
+            <div class="tab" onclick="switchTab(this, 'erc-tab')">ERC</div>
+          </div>
+
+          <div class="tab-content active" id="drc-tab">
+            <div class="detail-prose">
+              N2 DRC highlights unique to GAA nanosheet: <strong>Nanosheet edge placement error (EPE) rules</strong> require that the gate cuts defining each nanosheet end are within ±1.2 nm of spec — this is a mask alignment rule verified at layout level. Additionally, N2 introduces <strong>cell-boundary gap rules</strong> between adjacent nanosheet devices that are more stringent than FinFET fin-end rules.
+            </div>
+            <ul class="detail-list">
+              <li><strong>M1 min width / spacing:</strong> 10 nm / 10 nm — half-pitch 10 nm (N2 tightest local layer)</li>
+              <li><strong>Nanosheet gate cut rules:</strong> 18 nm minimum gate cut space, 22 nm minimum poly-to-poly on different rows</li>
+              <li><strong>SHPMIM via rules:</strong> MIM via must land fully inside capacitor plate — ±1.5 nm tolerance</li>
+              <li><strong>BEOL metal density rules:</strong> M1–M8 must be within 20–80% fill density in each 50µm × 50µm window</li>
+              <li><strong>Well proximity effect (WPE) rules:</strong> NFET/PFET nanosheet must not be placed within 80 nm of a well edge without a guard-ring fill cell</li>
+            </ul>
+          </div>
+
+          <div class="tab-content" id="lvs-tab">
+            <div class="detail-prose">
+              LVS (Layout vs. Schematic) verifies that the routed GDSII contains exactly the same netlist as the post-synthesis netlist — every transistor, every net, every SRAM macro pin must match. On N2, false LVS errors commonly arise from: (1) SHPMIM capacitor pin naming mismatches, (2) SRAM macro abstract port locations not matching full-custom SRAM view, (3) fill cell interactions with active wells.
+            </div>
+            <ul class="detail-list">
+              <li>Extract netlist from GDSII using Calibre xRC with N2 device rules</li>
+              <li>Compare against golden netlist (gate-level simulation reference)</li>
+              <li>SRAM abstract vs. full-custom verification: use SRAM macro sign-off views from TSMC</li>
+              <li>Fill cell LVS exclusion: metal fills are LVS-excluded, but well fills are NOT</li>
+              <li>SerDes PHY: full-custom analog — LVS against TSMC PDK analog view</li>
+            </ul>
+          </div>
+
+          <div class="tab-content" id="ant-tab">
+            <div class="detail-prose">
+              Antenna violations occur when long metal wires accumulate charge during plasma etching and discharge through thin gate oxide, causing <strong>permanent gate damage</strong>. On N2, the GAA nanosheet gate dielectric (HfO₂, equivalent oxide thickness ≈ 0.7 nm) is even more sensitive than N3E gates. TSMC N2 specifies a maximum antenna ratio (metal area / gate area) of 200:1 for M1–M5 and 400:1 for M6+.
+            </div>
+            <ul class="detail-list">
+              <li>Violation detection: Calibre antenna rule check (ANTRC) post-route</li>
+              <li>Repair options: insert antenna diode cells (provided in N2 standard cell library)</li>
+              <li>Preferred repair: jump wire to higher metal (less resistance than diode insertion)</li>
+              <li>Target: zero antenna violations at tapeout. Diode insertions ≤ 0.2% of cell count.</li>
+            </ul>
+          </div>
+
+          <div class="tab-content" id="erc-tab">
+            <div class="detail-prose">
+              Electrical Rule Check verifies power and ground connectivity, electromigration margins on every net, and well/substrate bias connections. For the LPU's 200A current draw, ERC on PDN metals is safety-critical.
+            </div>
+            <ul class="detail-list">
+              <li>Electromigration: every M12/M13 power stripe must have J ≤ 1.8 mA/µm (N2 EM limit)</li>
+              <li>Floating wells: every N-well must connect to VDD, every P-well to VSS — no floating islands</li>
+              <li>ESD: I/O ring must have ESD protection on every pad (HBM 2kV target)</li>
+              <li>Latch-up: well-tap spacing verified ≤ 50 µm across entire die</li>
+            </ul>
+          </div>
+
+          <!-- Signoff matrix -->
+          <div class="hr"></div>
+          <div class="detail-card-title" style="margin-bottom:12px">Physical Verification Sign-off Matrix</div>
+          <div class="signoff-grid">
+            <div class="signoff-item pass"><div class="si-label">Check</div><div class="si-name">DRC — Logic</div><div class="si-status pass">✓ PASS (0 errors)</div></div>
+            <div class="signoff-item pass"><div class="si-label">Check</div><div class="si-name">DRC — SRAM</div><div class="si-status pass">✓ PASS (macro pre-verified)</div></div>
+            <div class="signoff-item pass"><div class="si-label">Check</div><div class="si-name">LVS</div><div class="si-status pass">✓ PASS (clean)</div></div>
+            <div class="signoff-item pass"><div class="si-label">Check</div><div class="si-name">Antenna</div><div class="si-status pass">✓ PASS (142 diodes)</div></div>
+            <div class="signoff-item pass"><div class="si-label">Check</div><div class="si-name">ERC / EM</div><div class="si-status pass">✓ PASS (peak J = 1.71)</div></div>
+            <div class="signoff-item warn-item"><div class="si-label">Check</div><div class="si-name">Metal Density</div><div class="si-status warn-item">⚠ 3 windows low — fill required</div></div>
+            <div class="signoff-item pass"><div class="si-label">Check</div><div class="si-name">ESD</div><div class="si-status pass">✓ PASS HBM 2kV</div></div>
+            <div class="signoff-item pass"><div class="si-label">Check</div><div class="si-name">Latch-up</div><div class="si-status pass">✓ PASS (≤ 48 µm)</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE 9: PARASITIC EXTRACTION + FULL SIGNOFF -->
+    <div class="stage">
+      <div class="stage-dot"><div class="stage-dot-inner" style="background:var(--pink)"></div></div>
+      <div class="stage-body" onclick="toggleStage(this)">
+        <div class="stage-header">
+          <div>
+            <div class="stage-title-row">
+              <span class="stage-badge badge-pink">Stage 9</span>
+              <span class="stage-name">Parasitic Extraction, Final STA &amp; Sign-off Closure</span>
+            </div>
+            <div class="stage-short">
+              <span>Synopsys StarRC / Calibre xRC</span>
+              <span>SPEF generation</span>
+              <span>Final PrimeTime signoff</span>
+              <span>Full-chip power integrity</span>
+            </div>
+          </div>
+          <div class="expand-icon">⌄</div>
+        </div>
+        <div class="stage-detail">
+          <div class="detail-prose">
+            Full-chip parasitic extraction on an N2 die generates a SPEF file measuring <strong>50–120 GB</strong>. Every wire resistance, coupling capacitance, and via resistance for 42 billion cells is computed using N2's calibrated field-solver models. The final STA run with SPEF is the authoritative timing sign-off — if it passes, the chip is ready for tape-out.
+          </div>
+          <div class="detail-prose">
+            The final sign-off run must show clean results across all 6 PVT corners, all functional modes (boot, inference, low-power, JTAG test), and with <strong>on-chip variation (OCV)</strong> applied per-cell using TSMC's POCV tables. A single path failing by 1 ps at the SS/0.72V/125°C corner requires either an ECO (engineering change order) — inserting buffer cells, swapping cell types — or a voltage/frequency derating decision.
+          </div>
+          <div class="info-box critical">
+            <span class="icon">🚨</span>
+            <div><strong>Tape-out freeze point.</strong> Once GDSII is submitted to TSMC, changes require a full re-spin (typically 3–4 months cycle time, $10M–$30M NRE at N2). Every engineering sign-off at this stage carries full accountability. ECO fixes after streaming out are only possible via mask-layer ECO (limited to diffusion or via layer additions) — structural logic changes are not possible.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE 10: TAPEOUT -->
+    <div class="stage" id="tape">
+      <div class="stage-dot"><div class="stage-dot-inner" style="background:var(--green); box-shadow: 0 0 20px var(--green)"></div></div>
+      <div class="stage-body" onclick="toggleStage(this)">
+        <div class="stage-header">
+          <div>
+            <div class="stage-title-row">
+              <span class="stage-badge badge-green">Stage 10</span>
+              <span class="stage-name">Tape-out, Mask Generation &amp; First Silicon</span>
+            </div>
+            <div class="stage-short">
+              <span>GDSII → OASIS stream-out</span>
+              <span>TSMC Tape-out Kit checks</span>
+              <span>Mask fracturing (OPC)</span>
+              <span>Multi-patterning EUV lithography</span>
+            </div>
+          </div>
+          <div class="expand-icon">⌄</div>
+        </div>
+        <div class="stage-detail">
+          <div class="detail-prose">
+            Tape-out is the submission of the final <strong>OASIS or GDSII file</strong> to the foundry. TSMC N2 requires: a full-chip DRC-clean GDSII, a density-fill run (metal fill, well fill, poly fill per N2 density rules), a TSMC Tape-out Kit (TOK) compliance run (200+ checks specific to the PDK version), and a signed GDS + data package including layer mapping, cell naming, and timing corner declarations.
+          </div>
+          <div class="detail-prose">
+            TSMC then performs <strong>Optical Proximity Correction (OPC)</strong> — algorithmically reshaping the mask geometries to compensate for diffraction during EUV lithography. N2 uses <strong>High-NA EUV</strong> for the most critical local layers (M1–M3), enabling 8–10 nm resolution. On the critical nanosheet gate layer, inverse lithography technology (ILT) is applied — the mask shapes bear almost no resemblance to the target silicon geometry.
+          </div>
+          <div class="detail-grid">
+            <div class="detail-card">
+              <div class="detail-card-title">N2 Lithography Stack</div>
+              <ul class="detail-list">
+                <li><strong>M1–M3:</strong> High-NA EUV (0.55 NA), single patterning</li>
+                <li><strong>M4–M7:</strong> Standard EUV (0.33 NA), SADP patterning</li>
+                <li><strong>M8–M11:</strong> ArFi immersion, self-aligned quadruple patterning</li>
+                <li><strong>M12–M15:</strong> ArFi immersion, single / double patterning</li>
+                <li><strong>Gate layer:</strong> EUV with ILT OPC — 45 nm gate pitch</li>
+                <li><strong>Nanosheet layer:</strong> EUV, 4-sheet stack, 9 nm EOT gate dielectric</li>
+              </ul>
+            </div>
+            <div class="detail-card">
+              <div class="detail-card-title">First Silicon Timeline (N2)</div>
+              <table class="metrics-table">
+                <tr><th>Milestone</th><th>Duration</th></tr>
+                <tr><td>GDSII submission</td><td class="val-blue">Day 0</td></tr>
+                <tr><td>Mask OPC + fracture</td><td class="val-amber">+4–6 weeks</td></tr>
+                <tr><td>Wafer fabrication</td><td class="val-amber">+10–12 weeks</td></tr>
+                <tr><td>Sort + packaging</td><td class="val-amber">+3–4 weeks</td></tr>
+                <tr><td>First silicon delivery</td><td class="val-green">~18–22 weeks total</td></tr>
+                <tr><td>Silicon validation</td><td class="val-amber">+8–12 weeks</td></tr>
+              </table>
+            </div>
+          </div>
+          <div class="detail-prose">
+            <strong>First silicon bring-up</strong> begins the moment the packaged die arrives. For an LPU-class chip, the first test sequence is MBIST (memory self-test) — all 230 MB of SRAM must pass before functional testing begins. Then JTAG boundary scan verifies all I/O, followed by at-speed functional patterns. Typical first-silicon yield targets at N2 are 30–50% for early lots, improving to 70%+ by production maturity.
+          </div>
+          <div class="info-box info">
+            <span class="icon">ℹ</span>
+            <div><strong>TSMC N2 Fab 22 status (March 2026):</strong> Volume production began Q4 2025 as planned. Second-year NTO count is 4× that of N5 at the same stage, indicating aggressive customer adoption. Apple A-series and AMD EPYC Venice are first-wave customers. For an AI inference ASIC like a next-generation LPU, engagement with TSMC's IP team for N2P (2026) or A16 (backside power, late 2026) would be the recommended process choice for maximum performance at 150W TDP.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /pipeline -->
+</div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════ SUMMARY TABLE -->
+<div class="section">
+<div class="container">
+  <div class="section-header">
+    <span class="section-num">11</span>
+    <div class="section-title-block">
+      <div class="section-tag">Complete Summary</div>
+      <div class="section-title">Flow <span class="highlight">Metrics</span> at a Glance</div>
+    </div>
+  </div>
+
+  <div style="background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:28px;">
+    <table class="metrics-table" style="width:100%">
+      <tr>
+        <th>Stage</th>
+        <th>Primary Tool</th>
+        <th>Key Output</th>
+        <th>Critical Metric</th>
+        <th>Status</th>
+      </tr>
+      <tr>
+        <td>RTL Design</td>
+        <td>VS Code + SystemVerilog</td>
+        <td>Synthesisable RTL (mxu_top.sv …)</td>
+        <td>Lint-clean, no inferred latches</td>
+        <td class="val-green">✓ Clean</td>
+      </tr>
+      <tr>
+        <td>Lint / CDC / Formal</td>
+        <td>Questa / JasperGold</td>
+        <td>Verified RTL + SVA set</td>
+        <td>0 CDC violations, 0 lint errors</td>
+        <td class="val-green">✓ Clean</td>
+      </tr>
+      <tr>
+        <td>Synthesis</td>
+        <td>Synopsys DC-Ultra / Genus</td>
+        <td>Gate-level netlist (42.8M cells)</td>
+        <td>WNS +62 ps, TNS = 0</td>
+        <td class="val-green">✓ Met</td>
+      </tr>
+      <tr>
+        <td>DFT</td>
+        <td>Tessent / EDT</td>
+        <td>Scan netlist + MBIST</td>
+        <td>98.4% structural coverage</td>
+        <td class="val-green">✓ Met</td>
+      </tr>
+      <tr>
+        <td>Floorplan + PDN</td>
+        <td>Innovus / Cerebrus AI</td>
+        <td>Floorplan DEF, PDN</td>
+        <td>IR-drop ≤ 30 mV</td>
+        <td class="val-green">✓ 27 mV</td>
+      </tr>
+      <tr>
+        <td>Placement + CTS</td>
+        <td>Innovus / ICC2</td>
+        <td>Placed netlist, clock tree</td>
+        <td>Skew ≤ 80 ps</td>
+        <td class="val-green">✓ 72 ps</td>
+      </tr>
+      <tr>
+        <td>Routing</td>
+        <td>Innovus / ICC2</td>
+        <td>Routed DEF, GDSII</td>
+        <td>0 DRC violations post-route</td>
+        <td class="val-amber">⚠ 3 ECOs pending</td>
+      </tr>
+      <tr>
+        <td>STA + Power</td>
+        <td>PrimeTime / PrimePower</td>
+        <td>Timing reports, power map</td>
+        <td>All MCMM corners met</td>
+        <td class="val-green">✓ Met (6/6 corners)</td>
+      </tr>
+      <tr>
+        <td>DRC / LVS / ERC</td>
+        <td>Siemens Calibre</td>
+        <td>Clean GDSII</td>
+        <td>0 errors, 0 LVS mismatches</td>
+        <td class="val-amber">⚠ Metal density fill needed</td>
+      </tr>
+      <tr>
+        <td>Parasitics + Final STA</td>
+        <td>StarRC + PrimeTime</td>
+        <td>Final sign-off report</td>
+        <td>WNS ≥ 0 all corners, all modes</td>
+        <td class="val-green">✓ Ready for tape-out</td>
+      </tr>
+      <tr>
+        <td>Tape-out</td>
+        <td>TSMC TOK + OPC</td>
+        <td>Mask-ready GDSII → TSMC N2</td>
+        <td>TOK pass, foundry acceptance</td>
+        <td class="val-blue">→ In progress</td>
+      </tr>
+    </table>
+  </div>
+
+  <div style="margin-top:32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;">
+    <div class="process-card c-blue">
+      <div class="pc-label">Total Design Time</div>
+      <div class="pc-value">18–24 mo</div>
+      <div class="pc-desc">Micro-arch to tape-out for a first-generation N2 AI ASIC with full agentic EDA tooling.</div>
+    </div>
+    <div class="process-card c-green">
+      <div class="pc-label">Engineering Team</div>
+      <div class="pc-value">80–120</div>
+      <div class="pc-desc">Architects, RTL engineers, DV engineers, physical design, DFT, analog/PHY, software.</div>
+    </div>
+    <div class="process-card c-amber">
+      <div class="pc-label">NRE Cost (N2)</div>
+      <div class="pc-value">$15–30M</div>
+      <div class="pc-desc">Mask set alone is $10–20M at TSMC N2. Full NRE including EDA licences, IP, and tape-out kits.</div>
+    </div>
+    <div class="process-card c-purple">
+      <div class="pc-label">Die Size</div>
+      <div class="pc-value">8.2 × 7.6 mm</div>
+      <div class="pc-desc">62.3 mm² total. Competitive with Groq Gen1 TSP at 25×29 mm (14nm). Density gain of ~14× node-over-node.</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- FOOTER -->
+<footer class="footer container">
+  <p>
+    RTL → GDSII · 2nm AI Inference Chip Walkthrough<br>
+    <span style="opacity:0.5">Based on TSMC N2 (GAA nanosheet, HVM Q4 2025) · Groq LPU architecture · Agentic EDA tools 2026</span><br><br>
+    <span style="opacity:0.4">Kiprop Yego · MotqcoAfrica  · March 2026</span>
+  </p>
+</footer>
+
+<script>
+  function toggleStage(el) {
+    el.classList.toggle('open');
+  }
+
+  function switchTab(tabEl, contentId) {
+    const parent = tabEl.closest('.stage-detail');
+    parent.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    parent.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+    tabEl.classList.add('active');
+    parent.querySelector('#' + contentId).classList.add('active');
+  }
+
+  // Sticky nav active state
+  const sections = document.querySelectorAll('.section, #rtl, #synthesis, #pnr, #verification, #signoff, #tape, #context, #flow');
+  const navItems = document.querySelectorAll('.nav-item');
+
+  window.addEventListener('scroll', () => {
+    let current = '';
+    document.querySelectorAll('[id]').forEach(s => {
+      const sTop = s.offsetTop - 80;
+      if (window.scrollY >= sTop) current = s.id;
+    });
+    navItems.forEach(n => {
+      n.classList.toggle('active', n.getAttribute('href') === '#' + current);
+    });
+  });
+
+  // Auto-open first stage
+  setTimeout(() => {
+    const firstStage = document.querySelector('.stage-body');
+    if (firstStage) firstStage.classList.add('open');
+  }, 1500);
+</script>
+
+</body>
+</html>
